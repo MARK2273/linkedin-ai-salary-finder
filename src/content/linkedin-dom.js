@@ -119,7 +119,51 @@
     );
   }
 
-  function findDetailPaneContainer(doc) {
+  const NON_TITLE_HEADING_RE =
+    /^(about the job|application status|take the next step|people also viewed|similar jobs|more jobs|messaging|notifications|job search|your profile|get personalized tips|meet the hiring team|about the company|interested in working with us)/i;
+
+  function isJobViewUrl(url) {
+    try {
+      const parsed = new URL(url, 'https://www.linkedin.com');
+      return /linkedin\.com$/i.test(parsed.hostname) && /^\/jobs\/view\/\d+/i.test(parsed.pathname);
+    } catch {
+      return /linkedin\.com\/jobs\/view\/\d+/i.test(String(url || ''));
+    }
+  }
+
+  function parseDocumentTitleJob(doc) {
+    const raw = cleanText(doc?.title || '').replace(/^\(\d+\)\s*/, '');
+    if (!raw || !raw.includes('|')) return { title: '', company: '' };
+    const parts = raw.split('|').map(cleanText).filter(Boolean);
+    // Typical LinkedIn /jobs/view/ title: "Role Title | Company Name | LinkedIn"
+    if (parts.length >= 3 && /^linkedin$/i.test(parts[parts.length - 1])) {
+      return { title: parts[0], company: parts[1] };
+    }
+    return { title: '', company: '' };
+  }
+
+  function findLocationMetaElement(scope) {
+    if (!scope) return null;
+    const candidates = Array.from(scope.querySelectorAll('span, div, p'));
+    let best = null;
+    let bestLen = Infinity;
+    for (const el of candidates) {
+      if (el.children.length > 6 || isInsideLeftList(el)) continue;
+      const text = cleanText(el.textContent);
+      if (
+        text.length < bestLen &&
+        text.length <= 220 &&
+        text.includes('·') &&
+        /(?:\d+\s+(?:minute|hour|day|week|month)s?\s+ago|reposted|clicked apply|applicant)/i.test(text)
+      ) {
+        best = el;
+        bestLen = text.length;
+      }
+    }
+    return best;
+  }
+
+  function findDetailPaneContainer(doc, currentUrl = '') {
     const classicSelectors = [
       '.jobs-search__job-details--wrapper',
       '.jobs-details__main-content',
@@ -133,8 +177,13 @@
       if (found) return found;
     }
 
+    // On standalone /jobs/view/<id>/ pages, use <main> directly so we never anchor on sidebar buttons
+    if (isJobViewUrl(currentUrl || doc.location?.href || '')) {
+      return doc.querySelector('main') || doc.body;
+    }
+
     // Modern AI-search / obfuscated SDUI fallback:
-    // Anchor on the "Save" / "Apply" action buttons or "#job-details" / "About the job" outside the left list
+    // Anchor on the "Save" / "Apply" action buttons outside the left list
     const buttons = Array.from(doc.querySelectorAll('button, a'));
     const saveOrApply = buttons.find((el) => {
       if (isInsideLeftList(el)) return false;
@@ -173,7 +222,7 @@
     return main;
   }
 
-  function findDetailTopCard(detailPane) {
+  function findDetailTopCard(detailPane, doc = null) {
     if (!detailPane) return null;
 
     const classicTopCards = [
@@ -187,24 +236,35 @@
       if (el) return el;
     }
 
-    // Modern SDUI fallback: walk up from title or action button to the top card wrapper
+    // Modern SDUI fallback: anchor on h1, [role="heading"], h2, meta line ("location · X days ago · applicants"), or /jobs/view/ link
+    const headings = Array.from(detailPane.querySelectorAll('h1, [role="heading"], h2')).filter((el) => {
+      if (isInsideLeftList(el)) return false;
+      const t = extractVisibleText(el);
+      return t && t.length >= 2 && !NON_TITLE_HEADING_RE.test(t);
+    });
+
     const anchor =
-      detailPane.querySelector('h1') ||
-      detailPane.querySelector('a[href*="/jobs/view/"]') ||
-      detailPane.querySelector('h2');
+      headings.find((el) => el.tagName === 'H1') ||
+      findLocationMetaElement(detailPane) ||
+      headings[0] ||
+      detailPane.querySelector('a[href*="/company/"], a[href*="/school/"]') ||
+      detailPane.querySelector('a[href*="/jobs/view/"]');
 
     if (anchor) {
       let cur = anchor.parentElement;
       let best = cur;
       for (let depth = 0; cur && cur !== detailPane && depth < 7; depth += 1) {
         const txt = cleanText(cur.textContent);
+        if (/(about the job|application status|take the next step in your job search)/i.test(txt)) {
+          break;
+        }
         const hasButtons = cur.querySelector('button, a[href*="apply"], a[aria-label*="Apply"]');
-        if (hasButtons && txt.length < 1500) {
+        const hasPillsOrCompany =
+          WORKPLACE_RE.test(txt) ||
+          EMPLOYMENT_RE.test(txt) ||
+          Boolean(cur.querySelector('a[href*="/company/"], a[href*="/school/"]'));
+        if ((hasButtons || hasPillsOrCompany) && txt.length < 1500) {
           best = cur;
-          // Prefer stopping right before the wrapper includes the full "About the job" description
-          if (/about the job/i.test(txt)) {
-            break;
-          }
         }
         cur = cur.parentElement;
       }
@@ -214,7 +274,7 @@
     return detailPane;
   }
 
-  function extractDetailTitle(topCard, detailPane) {
+  function extractDetailTitle(topCard, detailPane, doc = null) {
     const scope = topCard || detailPane;
     if (!scope) return '';
 
@@ -226,22 +286,50 @@
       '.jobs-unified-top-card__job-title',
       'h1.t-24',
       'h1',
-      'a[href*="/jobs/view/"]'
+      '[role="heading"]',
+      'h2'
     ];
 
     for (const sel of selectors) {
       const nodes = scope.querySelectorAll(sel);
       for (const el of nodes) {
+        if (el.closest?.('aside')) continue;
         const text = extractVisibleText(el);
-        if (text && text.length >= 2 && text.length <= 160 && !/^about the job$/i.test(text)) {
+        if (text && text.length >= 2 && text.length <= 160 && !NON_TITLE_HEADING_RE.test(text)) {
           return text;
         }
       }
     }
+
+    // Fallback for SDUI pages using <p>/<div> for the job title: line directly above "location · X days ago"
+    const metaEl = findLocationMetaElement(scope);
+    if (metaEl) {
+      const metaFirstPart = cleanText(metaEl.textContent).split('·')[0].trim();
+      const lines = extractVisibleLines(scope);
+      const metaIdx = lines.findIndex((l) => l.includes(metaFirstPart));
+      if (metaIdx > 0) {
+        const candidate = lines[metaIdx - 1];
+        if (candidate && candidate.length >= 2 && candidate.length <= 160 && !NON_TITLE_HEADING_RE.test(candidate)) {
+          return candidate;
+        }
+      }
+    }
+
+    const fromDocTitle = parseDocumentTitleJob(doc);
+    if (fromDocTitle.title) return fromDocTitle.title;
+
+    for (const el of scope.querySelectorAll('a[href*="/jobs/view/"]')) {
+      if (el.closest?.('aside')) continue;
+      const text = extractVisibleText(el);
+      if (text && text.length >= 2 && text.length <= 160 && !NON_TITLE_HEADING_RE.test(text)) {
+        return text;
+      }
+    }
+
     return '';
   }
 
-  function extractDetailCompany(topCard, detailPane, titleText) {
+  function extractDetailCompany(topCard, detailPane, titleText, doc = null) {
     const scope = topCard || detailPane;
     if (!scope) return '';
 
@@ -289,6 +377,9 @@
       }
     }
 
+    const fromDocTitle = parseDocumentTitleJob(doc);
+    if (fromDocTitle.company) return fromDocTitle.company;
+
     return '';
   }
 
@@ -320,19 +411,12 @@
       }
     }
 
-    // Modern fallback: find any element containing "·" with "ago" / "clicked apply" / "applicant"
-    const candidates = scope.querySelectorAll('span, div, p');
-    for (const el of candidates) {
-      if (el.children.length > 6) continue;
-      const text = cleanText(el.textContent);
-      if (
-        text.includes('·') &&
-        /(?:\d+\s+(?:minute|hour|day|week|month)s?\s+ago|reposted|clicked apply|applicant)/i.test(text)
-      ) {
-        const firstPart = cleanText(text.split('·')[0]);
-        if (firstPart && firstPart.length <= 100 && !/ago|applicant/i.test(firstPart)) {
-          return firstPart;
-        }
+    // Modern fallback: use innermost element containing "·" with "ago" / "clicked apply" / "applicant"
+    const metaEl = findLocationMetaElement(scope);
+    if (metaEl) {
+      const firstPart = cleanText(cleanText(metaEl.textContent).split('·')[0]);
+      if (firstPart && firstPart.length <= 100 && !/ago|applicant/i.test(firstPart)) {
+        return firstPart;
       }
     }
 
@@ -466,7 +550,35 @@
       }
     }
 
-    // Fallback: if topCard itself has a vertical-flow parent (detailPane), place right after topCard
+    // Priority 2: On standalone /jobs/view/ pages where user already applied (no Apply/Save buttons),
+    // place right after the workplace/employment pills row (e.g. "On-site", "Full-time")
+    if (!targetBtn) {
+      const pillCandidate = Array.from(scope.querySelectorAll('span, div, li, button')).find((el) => {
+        if (el.children.length > 3) return false;
+        const t = extractVisibleText(el);
+        return t.length > 0 && t.length <= 24 && (WORKPLACE_RE.test(t) || EMPLOYMENT_RE.test(t));
+      });
+      if (pillCandidate) {
+        let row = pillCandidate.parentElement;
+        for (let i = 0; row && row !== scope && i < 4; i += 1) {
+          if (
+            isNormalFlowRow(row) &&
+            row.parentElement &&
+            isVerticalFlowContainer(row.parentElement) &&
+            cleanText(row.textContent).length <= 140
+          ) {
+            return {
+              container: row.parentElement,
+              referenceNode: row.nextSibling,
+              position: 'before'
+            };
+          }
+          row = row.parentElement;
+        }
+      }
+    }
+
+    // Priority 3: If topCard itself has a vertical-flow parent (detailPane), place right after topCard
     if (
       topCard &&
       detailPane &&
@@ -487,12 +599,12 @@
 
   function extractDetailJob(doc = document, currentUrl = '') {
     if (!doc) return null;
-    const detailPane = findDetailPaneContainer(doc);
+    const detailPane = findDetailPaneContainer(doc, currentUrl);
     if (!detailPane) return null;
 
-    const topCard = findDetailTopCard(detailPane);
-    const title = extractDetailTitle(topCard, detailPane);
-    const company = extractDetailCompany(topCard, detailPane, title);
+    const topCard = findDetailTopCard(detailPane, doc);
+    const title = extractDetailTitle(topCard, detailPane, doc);
+    const company = extractDetailCompany(topCard, detailPane, title, doc);
     if (!title || !company) return null;
 
     const location = extractDetailLocation(topCard, detailPane);

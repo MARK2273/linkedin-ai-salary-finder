@@ -450,6 +450,164 @@ test('Real Chromium E2E: DOM extraction and Shadow DOM salary injection on AI-Se
     assert.ok(v4.gapFromApply >= 8, `Expected host below Apply button, got gap ${v4.gapFromApply}`);
     assert.ok(v4.gapFromSave >= 8, `Expected host below Save button, got gap ${v4.gapFromSave}`);
 
+    // 5. Standalone /jobs/view/<id>/ page where user already applied (no Apply / Save buttons)
+    await browser.send('Page.navigate', { url: 'about:blank' });
+    await new Promise((r) => setTimeout(r, 200));
+
+    const viewPageRes = await browser.send('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        document.body.innerHTML = [
+          '<main style="max-width: 760px; margin: 0 auto; padding: 16px;">',
+          '  <section id="topCard" style="border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 12px;">',
+          '    <div>',
+          '      <a href="/company/marriott-tech-accelerator/" aria-label="Marriott Tech Accelerator logo"><img alt="" width="36" height="36" /></a>',
+          '      <a href="/company/marriott-tech-accelerator/">Marriott Tech Accelerator</a>',
+          '    </div>',
+          '    <h1>Software Engineer [T500-31774]</h1>',
+          '    <div>Hyderabad, Telangana, India · 2 days ago · Over 100 applicants</div>',
+          '    <div>Promoted by hirer · No response insights available yet</div>',
+          '    <div id="pillsRow" style="display: flex; gap: 8px; margin-top: 10px;">',
+          '      <span id="onsitePill" style="padding: 4px 10px; border: 1px solid #555; border-radius: 16px;">On-site</span>',
+          '      <span id="fulltimePill" style="padding: 4px 10px; border: 1px solid #555; border-radius: 16px;">Full-time</span>',
+          '    </div>',
+          '  </section>',
+          '  <section id="nextStepCard" style="border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 12px;">',
+          '    <h2>Take the next step in your job search</h2>',
+          '    <p>Start Premium for ₹0</p>',
+          '    <button type="button">Practice an interview</button>',
+          '  </section>',
+          '  <section id="statusCard" style="border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 12px;">',
+          '    <h2>Application status</h2>',
+          '    <div>Application submitted · 1 day ago</div>',
+          '  </section>',
+          '  <section id="aboutCard" style="border: 1px solid #ddd; border-radius: 8px; padding: 16px;">',
+          '    <h2>About the job</h2>',
+          '    <p>About Us: Seeking a Software Engineer with 3+ years of experience.</p>',
+          '  </section>',
+          '</main>'
+        ].join('');
+        ${domScript}
+        ${uiScript}
+        const dom = globalThis.LSF.dom;
+        const ui = globalThis.LSF.ui;
+
+        const detail = dom.extractDetailJob(document, 'https://www.linkedin.com/jobs/view/4506162344/');
+        const host = ui.ensureDetailHost(detail.anchor);
+        ui.renderDetailWidget(host, {
+          status: 'ready',
+          job: detail,
+          data: {
+            formattedRange: '₹12L – ₹20L / yr',
+            formattedMedian: '₹15.5L / yr',
+            confidence: 'high',
+            grounded: true,
+            modelUsed: 'gemini-2.5-flash-lite',
+            summary: 'Expected salary range for Software Engineer in Hyderabad.'
+          }
+        });
+
+        const pillsRect = document.getElementById('pillsRow').getBoundingClientRect();
+        const hostRect = host.getBoundingClientRect();
+        const statusRect = document.getElementById('statusCard').getBoundingClientRect();
+        const aboutRect = document.getElementById('aboutCard').getBoundingClientRect();
+
+        return {
+          jobId: detail.jobId,
+          title: detail.title,
+          company: detail.company,
+          location: detail.location,
+          workplaceType: detail.workplaceType,
+          employmentType: detail.employmentType,
+          experienceHints: detail.experienceHints,
+          gapBelowPills: hostRect.top - pillsRect.bottom,
+          aboveStatusCard: hostRect.bottom <= statusRect.top + 2,
+          aboveAboutCard: hostRect.bottom <= aboutRect.top + 2,
+          shadowText: host.shadowRoot.textContent
+        };
+      })()`
+    });
+
+    const v5 = viewPageRes.result.value;
+    assert.equal(v5.jobId, '4506162344');
+    assert.equal(v5.title, 'Software Engineer [T500-31774]');
+    assert.equal(v5.company, 'Marriott Tech Accelerator');
+    assert.equal(v5.location, 'Hyderabad, Telangana, India');
+    assert.equal(v5.workplaceType, 'On-site');
+    assert.equal(v5.employmentType, 'Full-time');
+    assert.equal(v5.experienceHints, '3+ years of experience');
+    assert.ok(v5.gapBelowPills >= 8, `Expected host cleanly below pills, got ${v5.gapBelowPills}`);
+    assert.equal(v5.aboveStatusCard, true);
+    assert.equal(v5.aboveAboutCard, true);
+    assert.ok(v5.shadowText.includes('₹12L – ₹20L / yr'));
+
+    // 6. Standalone /jobs/view/<id>/ with pure <p>/<div> SDUI markup (NO h1, NO Apply/Save on top card, distracting sidebar Save button)
+    await browser.send('Page.navigate', { url: 'about:blank' });
+    await new Promise((r) => setTimeout(r, 200));
+
+    const sduiViewRes = await browser.send('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        document.title = 'Software Engineer [T500-31774] | Marriott Tech Accelerator | LinkedIn';
+        document.body.innerHTML = [
+          '<main style="max-width: 960px; margin: 0 auto; padding: 16px; display: flex; gap: 20px;">',
+          '  <div style="flex: 1;">',
+          '    <section id="sduiTop" style="border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 12px;">',
+          '      <div><a href="/company/marriott-tech-accelerator/">Marriott Tech Accelerator</a></div>',
+          '      <p style="font-size: 24px; font-weight: 700;">Software Engineer [T500-31774]</p>',
+          '      <div><span>Hyderabad, Telangana, India</span> · <span>2 days ago</span> · <span>Over 100 applicants</span></div>',
+          '      <div>Promoted by hirer · No response insights available yet</div>',
+          '      <div id="sduiPills" style="display: flex; gap: 8px; margin-top: 10px;">',
+          '        <span>On-site</span><span>Full-time</span>',
+          '      </div>',
+          '    </section>',
+          '    <section id="sduiStatus" style="border: 1px solid #ddd; padding: 12px;"><h2>Application status</h2><div>Application submitted</div></section>',
+          '    <section><h2>About the job</h2><p>3-5 years of experience in Java and cloud.</p></section>',
+          '  </div>',
+          '  <aside style="width: 260px;">',
+          '    <h2>Similar jobs</h2>',
+          '    <a href="/jobs/view/999999/">Other Role</a>',
+          '    <button type="button">Save</button>',
+          '  </aside>',
+          '</main>'
+        ].join('');
+        ${domScript}
+        ${uiScript}
+        const dom = globalThis.LSF.dom;
+        const ui = globalThis.LSF.ui;
+
+        const detail = dom.extractDetailJob(document, 'https://www.linkedin.com/jobs/view/4506162344/');
+        if (!detail) return { found: false };
+        const host = ui.ensureDetailHost(detail.anchor);
+        ui.renderDetailWidget(host, {
+          status: 'ready',
+          job: detail,
+          data: { formattedRange: '₹12L – ₹20L / yr', confidence: 'high', grounded: true, modelUsed: 'gemini-2.5-flash-lite' }
+        });
+        const pillsRect = document.getElementById('sduiPills').getBoundingClientRect();
+        const hostRect = host.getBoundingClientRect();
+        const statusRect = document.getElementById('sduiStatus').getBoundingClientRect();
+        return {
+          found: true,
+          title: detail.title,
+          company: detail.company,
+          location: detail.location,
+          experienceHints: detail.experienceHints,
+          gapBelowPills: hostRect.top - pillsRect.bottom,
+          aboveStatus: hostRect.bottom <= statusRect.top + 2
+        };
+      })()`
+    });
+
+    const v6 = sduiViewRes.result.value;
+    assert.equal(v6.found, true);
+    assert.equal(v6.title, 'Software Engineer [T500-31774]');
+    assert.equal(v6.company, 'Marriott Tech Accelerator');
+    assert.equal(v6.location, 'Hyderabad, Telangana, India');
+    assert.equal(v6.experienceHints, '3-5 years of experience');
+    assert.ok(v6.gapBelowPills >= 8, `Expected host below SDUI pills, got ${v6.gapBelowPills}`);
+    assert.equal(v6.aboveStatus, true);
+
     assert.deepEqual(browser.exceptions, []);
   } finally {
     await browser.close();

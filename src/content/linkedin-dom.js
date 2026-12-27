@@ -613,9 +613,11 @@
     const experienceHints = extractExperienceHints(title, descriptionSnippet);
 
     const titleLink = topCard?.querySelector('a[href*="/jobs/view/"]');
+    const urlJobId = extractJobIdFromUrl(currentUrl);
     const jobId =
+      (isJobViewUrl(currentUrl) && urlJobId) ||
       extractJobIdFromHref(titleLink?.getAttribute('href')) ||
-      extractJobIdFromUrl(currentUrl) ||
+      urlJobId ||
       `${company}::${title}::${location}`.toLowerCase();
 
     const anchor = findDetailInsertionAnchor(topCard, detailPane);

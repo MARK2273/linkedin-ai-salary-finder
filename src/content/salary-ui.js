@@ -380,21 +380,28 @@
     }
   }
 
-  function ensureDetailHost(anchor) {
+  function ensureDetailHost(anchor, jobId = '') {
     if (!anchor || !anchor.container) return null;
 
     // Remove stale detail hosts elsewhere in document if LinkedIn re-rendered
     const existing = document.querySelector(`[${DETAIL_HOST_ATTR}="true"]`);
     if (existing) {
+      const sameJobReady =
+        jobId &&
+        existing.dataset?.lsfJobId === String(jobId) &&
+        existing.dataset?.lsfStatus === 'ready' &&
+        document.body.contains(existing);
       const stillInRightSpot =
         existing.parentElement === anchor.container ||
-        (existing.dataset?.lsfRelocated === 'true' && document.body.contains(existing));
+        (existing.dataset?.lsfRelocated === 'true' && document.body.contains(existing)) ||
+        sameJobReady;
       if (stillInRightSpot) return existing;
       existing.remove();
     }
 
     const host = document.createElement('div');
     host.setAttribute(DETAIL_HOST_ATTR, 'true');
+    if (jobId) host.dataset.lsfJobId = String(jobId);
     host.attachShadow({ mode: 'open' });
 
     if (anchor.position === 'before' && anchor.referenceNode && anchor.referenceNode.parentElement === anchor.container) {
@@ -407,6 +414,8 @@
 
   function renderDetailWidget(host, state, callbacks = {}) {
     if (!host || !host.shadowRoot) return;
+    host.dataset.lsfStatus = state.status || '';
+    host.dataset.lsfJobId = state.job?.jobId || '';
     const shadow = host.shadowRoot;
     clearShadowContent(shadow);
 
@@ -462,6 +471,9 @@
 
       if (state.job?.listedSalary) {
         card.appendChild(el('div', 'listed-note', `Posting states: ${state.job.listedSalary}`));
+      }
+      if (state.staleFallback) {
+        card.appendChild(el('div', 'listed-note', 'Cached estimate (live API unavailable right now)'));
       }
 
       const salaryRow = el('div', 'salary-row');

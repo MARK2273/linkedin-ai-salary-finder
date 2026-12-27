@@ -105,6 +105,20 @@ async function executeEstimate(job, settings, forceRefresh = false) {
   }
 
   if (Date.now() < rateLimitedUntil) {
+    const cacheMap = await readCacheMap();
+    const fallbackHit = getCachedSalary(cacheMap, keyInfo, Date.now(), CACHE_TTL_MS, {
+      allowStale: true,
+      allowBroad: true
+    });
+    if (fallbackHit) {
+      return {
+        ok: true,
+        cached: true,
+        staleFallback: true,
+        fallbackReason: 'Showing cached salary while API rate limit resets.',
+        data: fallbackHit.entry.data
+      };
+    }
     const waitSec = Math.ceil((rateLimitedUntil - Date.now()) / 1000);
     return {
       ok: false,
@@ -153,6 +167,21 @@ async function executeEstimate(job, settings, forceRefresh = false) {
     } catch (err) {
       if (err?.code === 'RATE_LIMIT') {
         rateLimitedUntil = Date.now() + 20000;
+      }
+      // If the live API fails (429 / timeout / network), still serve any matching cached salary
+      const cacheMap = await readCacheMap();
+      const fallbackHit = getCachedSalary(cacheMap, keyInfo, Date.now(), CACHE_TTL_MS, {
+        allowStale: true,
+        allowBroad: true
+      });
+      if (fallbackHit) {
+        return {
+          ok: true,
+          cached: true,
+          staleFallback: true,
+          fallbackReason: err?.message || 'Live API unavailable — showing cached salary.',
+          data: fallbackHit.entry.data
+        };
       }
       return serializeError(err);
     } finally {

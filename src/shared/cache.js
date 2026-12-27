@@ -62,16 +62,22 @@ export function pruneExpiredEntries(cacheMap, now = Date.now(), ttlMs = CACHE_TT
   return cleaned;
 }
 
-export function getCachedSalary(cacheMap, keyInfo, now = Date.now(), ttlMs = CACHE_TTL_MS) {
+export function getCachedSalary(
+  cacheMap,
+  keyInfo,
+  now = Date.now(),
+  ttlMs = CACHE_TTL_MS,
+  { allowStale = false, allowBroad = false } = {}
+) {
   if (!cacheMap || typeof cacheMap !== 'object' || !keyInfo) return null;
 
-  const candidates = [keyInfo.exactKey, keyInfo.baseKey].filter(Boolean);
+  const candidates = [keyInfo.exactKey, keyInfo.baseKey, allowBroad ? keyInfo.broadKey : null].filter(Boolean);
   for (const key of candidates) {
     const entry = cacheMap[key];
-    if (!entry || typeof entry !== 'object') continue;
+    if (!entry || typeof entry !== 'object' || !entry.data) continue;
     const ts = Number(entry.updatedAt || 0);
-    if (ts > 0 && now - ts <= ttlMs) {
-      return { key, entry };
+    if (allowStale || (ts > 0 && now - ts <= ttlMs)) {
+      return { key, entry, isStale: !(ts > 0 && now - ts <= ttlMs) };
     }
   }
   return null;
@@ -95,8 +101,11 @@ export function setCachedSalary(
   if (keyInfo?.exactKey) {
     next[keyInfo.exactKey] = record;
   }
-  if (keyInfo?.baseKey && keyInfo.baseKey !== keyInfo.exactKey && !next[keyInfo.baseKey]) {
+  if (keyInfo?.baseKey && keyInfo.baseKey !== keyInfo.exactKey) {
     next[keyInfo.baseKey] = record;
+  }
+  if (keyInfo?.broadKey && keyInfo.broadKey !== keyInfo.exactKey && keyInfo.broadKey !== keyInfo.baseKey && !next[keyInfo.broadKey]) {
+    next[keyInfo.broadKey] = record;
   }
 
   const keys = Object.keys(next);

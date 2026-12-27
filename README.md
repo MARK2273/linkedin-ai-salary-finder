@@ -14,7 +14,7 @@ Automatically estimates and displays expected salary ranges directly inside Link
 ## Installation (Chrome / Edge)
 1. Open `chrome://extensions` in Chrome.
 2. Turn **Developer mode** ON (top-right toggle).
-3. Click **Load unpacked** and select this folder: `d:\Ayush_Project\linkdin salary finder`.
+3. Click **Load unpacked** and select this project folder (the cloned or extracted repository directory).
 4. Click the extension icon in your toolbar (or click **Connect Google AI Key** on any LinkedIn job page), paste your Google AI Studio API key (`https://aistudio.google.com/apikey`), and click **Save & Connect Key**.
 5. Open [LinkedIn Jobs](https://www.linkedin.com/jobs/) — salary estimates will populate automatically on the page.
 

@@ -12,6 +12,7 @@
   let lastUrl = location.href;
   let autoCardsAttempted = new Set();
   const cardStateMap = new WeakMap();
+  const lastGoodDetailByJobId = new Map();
 
   function sendMessage(msg) {
     return new Promise((resolve) => {
@@ -68,10 +69,31 @@
     if (!job || !job.anchor?.container) return;
 
     const signature = makeJobSignature(job);
-    const host = ui.ensureDetailHost(job.anchor);
+    const host = ui.ensureDetailHost(job.anchor, job.jobId);
     if (!host) return;
 
-    if (!forceRefresh && signature === activeDetailSignature && host.shadowRoot?.childElementCount > 0) {
+    const alreadyShowingSameJob =
+      !forceRefresh &&
+      host.shadowRoot?.childElementCount > 0 &&
+      host.dataset?.lsfJobId === String(job.jobId || '') &&
+      host.dataset?.lsfStatus === 'ready';
+
+    if (
+      alreadyShowingSameJob ||
+      (!forceRefresh && signature === activeDetailSignature && host.shadowRoot?.childElementCount > 0)
+    ) {
+      activeDetailSignature = signature;
+      return;
+    }
+
+    // If LinkedIn re-rendered/removed the host for the same jobId, immediately restore it without re-calling API
+    const remembered = !forceRefresh && job.jobId ? lastGoodDetailByJobId.get(job.jobId) : null;
+    if (remembered) {
+      activeDetailSignature = signature;
+      ui.renderDetailWidget(host, { status: 'ready', data: remembered, job }, {
+        onRefresh: () => processActiveDetail(true),
+        onOpenSetup: () => sendMessage({ type: MESSAGE_TYPES.OPEN_SETUP })
+      });
       return;
     }
 
@@ -88,6 +110,7 @@
       const cached = await sendMessage({ type: MESSAGE_TYPES.GET_CACHED_SALARY, job });
       if (reqSeq !== activeDetailRequestSeq) return;
       if (cached?.ok && cached.cached && cached.data) {
+        if (job.jobId) lastGoodDetailByJobId.set(job.jobId, cached.data);
         ui.renderDetailWidget(host, { status: 'ready', data: cached.data, job }, callbacks);
       } else {
         ui.renderDetailWidget(host, { status: 'missing_key', job }, callbacks);
@@ -99,6 +122,7 @@
       const cached = await sendMessage({ type: MESSAGE_TYPES.GET_CACHED_SALARY, job });
       if (reqSeq !== activeDetailRequestSeq) return;
       if (cached?.ok && cached.cached && cached.data) {
+        if (job.jobId) lastGoodDetailByJobId.set(job.jobId, cached.data);
         ui.renderDetailWidget(host, { status: 'ready', data: cached.data, job }, callbacks);
       } else {
         ui.renderDetailWidget(host, { status: 'idle', job }, callbacks);
@@ -125,14 +149,62 @@
       forceRefresh
     });
 
-    if (reqSeq !== activeDetailRequestSeq) return;
+    // Always remember successful results even if a newer DOM mutation incremented reqSeq
+    if (res?.ok && res.data && job.jobId) {
+      lastGoodDetailByJobId.set(job.jobId, res.data);
+    }
+
+    if (reqSeq !== activeDetailRequestSeq) {
+      // If a newer scan didn't leave a ready card on screen, restore it now
+      const liveHost = document.querySelector(`[${ui.DETAIL_HOST_ATTR}="true"]`);
+      if (res?.ok && res.data && liveHost && liveHost.dataset?.lsfStatus !== 'ready') {
+        ui.renderDetailWidget(
+          liveHost,
+          {
+            status: 'ready',
+            data: res.data,
+            job,
+            staleFallback: Boolean(res.staleFallback),
+            fallbackReason: res.fallbackReason || ''
+          },
+          callbacks
+        );
+      }
+      return;
+    }
 
     if (res?.ok && res.data) {
-      ui.renderDetailWidget(host, { status: 'ready', data: res.data, job }, callbacks);
+      ui.renderDetailWidget(
+        host,
+        {
+          status: 'ready',
+          data: res.data,
+          job,
+          staleFallback: Boolean(res.staleFallback),
+          fallbackReason: res.fallbackReason || ''
+        },
+        callbacks
+      );
       syncMatchingCardsFromResult(job, res);
     } else if (res?.errorCode === 'MISSING_API_KEY') {
       ui.renderDetailWidget(host, { status: 'missing_key', job }, callbacks);
     } else {
+      // Never wipe out a previously rendered/cached salary on API failure
+      const fallbackData = job.jobId ? lastGoodDetailByJobId.get(job.jobId) : null;
+      if (fallbackData) {
+        ui.renderDetailWidget(
+          host,
+          {
+            status: 'ready',
+            data: fallbackData,
+            job,
+            staleFallback: true,
+            fallbackReason: res?.error || 'Live API failed — showing cached salary.'
+          },
+          callbacks
+        );
+        return;
+      }
       ui.renderDetailWidget(
         host,
         {

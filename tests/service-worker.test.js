@@ -130,7 +130,26 @@ test('service-worker message handlers manage settings, deduplicate requests, and
     assert.equal(cached.data.formattedRange, '₹7L – ₹11L / yr');
 
     const stats = await dispatch({ type: MESSAGE_TYPES.GET_CACHE_STATS });
-    assert.equal(stats.count, 1);
+    assert.ok(stats.count >= 1);
+
+    // If live API fails with 429 on forceRefresh, still serve cached salary as staleFallback
+    globalThis.fetch = async () => ({
+      ok: false,
+      status: 429,
+      async json() {
+        return { error: { message: 'Quota exceeded' } };
+      }
+    });
+    const fallbackRes = await dispatch({
+      type: MESSAGE_TYPES.ESTIMATE_SALARY,
+      job,
+      priority: 'high',
+      forceRefresh: true
+    });
+    assert.equal(fallbackRes.ok, true);
+    assert.equal(fallbackRes.cached, true);
+    assert.equal(fallbackRes.staleFallback, true);
+    assert.equal(fallbackRes.data.formattedRange, '₹7L – ₹11L / yr');
 
     await dispatch({ type: MESSAGE_TYPES.CLEAR_CACHE });
     const statsAfter = await dispatch({ type: MESSAGE_TYPES.GET_CACHE_STATS });

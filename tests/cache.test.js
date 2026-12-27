@@ -59,4 +59,16 @@ test('setCachedSalary and getCachedSalary handle TTL and maxEntries eviction', (
   // Expired entries are pruned
   const pruned = pruneExpiredEntries(cache, now + 20_000, 10_000);
   assert.deepEqual(pruned, {});
+
+  // allowStale returns cached entry even after TTL expiry
+  const staleHit = getCachedSalary(cache, k3, now + 20_000, 10_000, { allowStale: true });
+  assert.equal(staleHit?.entry.data.formattedRange, '₹10L – ₹15L / yr');
+  assert.equal(staleHit?.isStale, true);
+
+  // allowBroad matches city-less / country-level key fallback
+  const diffCity = buildJobCacheKeys({ title: 'Role 3', company: 'Co', location: 'Pune, India' });
+  const k3India = buildJobCacheKeys({ title: 'Role 3', company: 'Co', location: 'Gurugram, India' });
+  const broadCache = setCachedSalary({}, k3India, { formattedRange: '₹11L – ₹16L / yr' }, now, 10_000, 10);
+  assert.equal(getCachedSalary(broadCache, diffCity, now, 10_000), null);
+  assert.equal(getCachedSalary(broadCache, diffCity, now, 10_000, { allowBroad: true })?.entry.data.formattedRange, '₹11L – ₹16L / yr');
 });

@@ -1,0 +1,17 @@
+import './constants.js';
+
+const {
+  STORAGE_KEYS,
+  DEFAULT_SETTINGS,
+  MESSAGE_TYPES,
+  CACHE_TTL_MS,
+  MAX_CACHE_ENTRIES
+} = globalThis.LSF.constants;
+
+export {
+  STORAGE_KEYS,
+  DEFAULT_SETTINGS,
+  MESSAGE_TYPES,
+  CACHE_TTL_MS,
+  MAX_CACHE_ENTRIES
+};

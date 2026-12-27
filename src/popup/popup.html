@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LinkedIn AI Salary Finder</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <img src="../../icons/icon48.png" alt="" class="logo" width="28" height="28" />
+        <div>
+          <h1>LinkedIn AI Salary Finder</h1>
+          <p class="subtitle">Live web-grounded salary estimates via Google Gemini</p>
+        </div>
+      </div>
+      <span id="statusBadge" class="status-pill is-warn">Not Connected</span>
+    </header>
+
+    <section class="panel">
+      <div class="panel-head">
+        <label for="apiKeyInput" class="field-label">Google AI (Gemini) API Key</label>
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="ext-link">
+          Get / manage key ↗
+        </a>
+      </div>
+
+      <div class="key-row">
+        <input
+          id="apiKeyInput"
+          type="password"
+          placeholder="Paste your AIza... Google AI API key"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button id="toggleKeyBtn" type="button" class="ghost-btn" title="Show or hide key">Show</button>
+      </div>
+
+      <div class="btn-row">
+        <button id="saveTestBtn" type="button" class="primary-btn">Save &amp; Connect Key</button>
+      </div>
+
+      <p id="keyFeedback" class="feedback" role="status" aria-live="polite"></p>
+      <p class="privacy-note">Stored locally in Chrome (`chrome.storage.local`). Sent only to Google AI API.</p>
+    </section>
+
+    <section class="panel">
+      <h2 class="section-title">Search &amp; Display Settings</h2>
+
+      <div class="field-group">
+        <label for="modelSelect" class="field-label">Gemini Model</label>
+        <select id="modelSelect">
+          <option value="auto">Auto (Best available Flash model)</option>
+        </select>
+      </div>
+
+      <div class="field-group">
+        <label for="currencySelect" class="field-label">Currency Format</label>
+        <select id="currencySelect">
+          <option value="auto">Auto (Match job location — ₹ LPA / $ / € / £)</option>
+          <option value="INR">INR (₹ / LPA)</option>
+          <option value="USD">USD ($)</option>
+          <option value="EUR">EUR (€)</option>
+          <option value="GBP">GBP (£)</option>
+        </select>
+      </div>
+
+      <label class="toggle-row">
+        <span>
+          <strong>Google Web Search Grounding</strong>
+          <small>Searches web salary reports for each company &amp; role</small>
+        </span>
+        <input id="webSearchToggle" type="checkbox" checked />
+      </label>
+
+      <label class="toggle-row">
+        <span>
+          <strong>Auto-populate selected job panel</strong>
+          <small>Show full expected salary card automatically on right pane</small>
+        </span>
+        <input id="autoDetailToggle" type="checkbox" checked />
+      </label>
+
+      <label class="toggle-row">
+        <span>
+          <strong>Auto-populate visible job list cards</strong>
+          <small>Queue compact salary badges on left-pane job cards</small>
+        </span>
+        <input id="autoCardsToggle" type="checkbox" checked />
+      </label>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="section-title">Quick Live Test</h2>
+        <span class="hint">Test before opening LinkedIn</span>
+      </div>
+      <div class="test-grid">
+        <input id="testCompany" type="text" placeholder="Company" value="Accenture in India" />
+        <input id="testRole" type="text" placeholder="Role Title" value="Custom Software Engineer" />
+        <input id="testLocation" type="text" placeholder="Location" value="Noida, India" />
+      </div>
+      <div class="btn-row">
+        <button id="runTestLookupBtn" type="button" class="secondary-btn">Test Salary Lookup</button>
+      </div>
+      <div id="testResultBox" class="test-result" hidden></div>
+    </section>
+
+    <footer class="footer">
+      <span id="cacheStats" class="cache-text">0 cached estimates</span>
+      <button id="clearCacheBtn" type="button" class="ghost-btn">Clear Cache</button>
+    </footer>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
